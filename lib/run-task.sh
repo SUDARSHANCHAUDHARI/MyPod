@@ -14,13 +14,17 @@ source "$SCRIPT_DIR/worktree.sh"
 
 # run_with_timeout <seconds> <cmd...>
 # Portable substitute for GNU `timeout`/`gtimeout` (neither ships with stock
-# macOS). Runs the command in its own process group (`set -m` in a subshell)
-# so a negative-PID kill reaches any children it spawns too, not just the
-# top-level process.
+# macOS). Starts the command with job control on so it leads its own process
+# group (pgid == $!), so a negative-PID kill reaches any children it spawns
+# too. `set -m` inside a `( ... ) &` subshell does not do this: the group id
+# never matches $!, and the kill silently missed. stdin stays /dev/null, as
+# for any non-job-control background job.
 run_with_timeout() {
   local timeout_seconds="$1"; shift
-  ( set -m; "$@" ) &
+  set -m
+  "$@" </dev/null &
   local cmd_pid=$!
+  set +m
   ( sleep "$timeout_seconds"; kill -TERM -"$cmd_pid" 2>/dev/null ) &
   local watchdog_pid=$!
   local exit_code=0
